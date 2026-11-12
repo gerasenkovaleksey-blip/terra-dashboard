@@ -64,19 +64,20 @@ def _load_workbook(spreadsheet_id: str) -> bytes:
 def _parse_sheet(spreadsheet_id: str, sheet_name: str) -> pd.DataFrame:
     """
     Parse a named sheet from the cached XLSX bytes.
-    If the first row contains only Unnamed columns, scans up to 5 rows
-    to find the real header row.
+    If the first row is blank or a merged title, scans up to 5 rows
+    to find the real header row with multiple column labels.
     Always normalizes column names to strings.
     """
     xl = pd.ExcelFile(io.BytesIO(_load_workbook(spreadsheet_id)))
     df = xl.parse(sheet_name)
-    # Если все колонки — Unnamed, ищем строку-заголовок в первых 5 строках
-    if all(str(c).startswith("Unnamed:") for c in df.columns):
+    # Перед заголовком бывает объединённая плашка «38 поток»: одна именованная
+    # колонка, остальные Unnamed. Это тоже не заголовок таблицы.
+    named_columns = [c for c in df.columns if not str(c).startswith("Unnamed:")]
+    if len(df.columns) > 1 and len(named_columns) <= 1:
         for i in range(min(5, len(df))):
-            candidate = [str(v).strip() for v in df.iloc[i].tolist()]
-            if not all(v.startswith("Unnamed:") or v in ("nan", "") for v in candidate):
-                df.columns = candidate
-                df = df.iloc[i + 1:].reset_index(drop=True)
+            candidate = [str(v).strip() for v in df.iloc[i].tolist() if pd.notna(v)]
+            if sum(bool(v) and not v.startswith("Unnamed:") for v in candidate) >= 2:
+                df = xl.parse(sheet_name, header=i + 1)
                 break
     # Всегда приводим имена колонок к строкам (защита от float/int имён из XLSX)
     df.columns = [str(c).strip() for c in df.columns]
