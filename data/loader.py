@@ -72,14 +72,14 @@ def _load_workbook(spreadsheet_id: str) -> bytes:
     return resp.content
 
 
-def _parse_sheet(spreadsheet_id: str, sheet_name: str) -> pd.DataFrame:
+def _parse_sheet(spreadsheet_id: str, sheet_name: str, *, workbook=None) -> pd.DataFrame:
     """
     Parse a named sheet from the cached XLSX bytes.
     If the first row is blank or a merged title, scans up to 5 rows
     to find the real header row with multiple column labels.
     Always normalizes column names to strings.
     """
-    xl = pd.ExcelFile(io.BytesIO(_load_workbook(spreadsheet_id)))
+    xl = workbook if workbook is not None else pd.ExcelFile(io.BytesIO(_load_workbook(spreadsheet_id)))
     df = xl.parse(sheet_name)
     # Перед заголовком бывает объединённая плашка «38 поток»: одна именованная
     # колонка, остальные Unnamed. Это тоже не заголовок таблицы.
@@ -93,6 +93,30 @@ def _parse_sheet(spreadsheet_id: str, sheet_name: str) -> pd.DataFrame:
     # Всегда приводим имена колонок к строкам (защита от float/int имён из XLSX)
     df.columns = [str(c).strip() for c in df.columns]
     return df
+
+
+def _parse_school_sheet(sheet_id: str, base_name: str) -> pd.DataFrame:
+    """Read shared history plus numbered stream tabs, preferring the latter."""
+    xl = pd.ExcelFile(io.BytesIO(_load_workbook(sheet_id)))
+    pattern = re.compile(r"^(\d+)\s+" + re.escape(base_name) + r"\s*$", re.IGNORECASE)
+    numbered = [(int(match.group(1)), name) for name in xl.sheet_names
+                if (match := pattern.fullmatch(name.strip()))]
+    if not numbered:
+        return _parse_sheet(sheet_id, base_name, workbook=xl)
+    frames = []
+    for stream, name in numbered:
+        frame = _parse_sheet(sheet_id, name, workbook=xl)
+        stream_col = _find_col(frame, _STREAM_COL_ALIASES, "Поток")
+        frame = frame[pd.to_numeric(frame[stream_col], errors="coerce").eq(stream)].copy()
+        frames.append(frame)
+    if base_name in xl.sheet_names:
+        history = _parse_sheet(sheet_id, base_name, workbook=xl)
+        stream_col = _find_col(history, _STREAM_COL_ALIASES, "Поток")
+        history = history[~pd.to_numeric(history[stream_col], errors="coerce").isin(
+            [stream for stream, _ in numbered]
+        )]
+        frames.insert(0, history)
+    return pd.concat(frames, ignore_index=True)
 
 
 def _extract_sheet_id(url: str) -> str | None:
@@ -225,7 +249,7 @@ def load_minutka(sheet_id: str) -> pd.DataFrame:
     Handles both string "89,47%" format and decimal fraction 0.8947 from XLSX.
     Tolerates alternative column names via _find_col().
     """
-    df = _parse_sheet(sheet_id, "МИНУТКА_ДАРОВАНИЯ")  # columns already stripped
+    df = _parse_school_sheet(sheet_id, "МИНУТКА_ДАРОВАНИЯ")
 
     lesson_col = _find_col(df, _LESSON_COL_ALIASES, "Занятие")
     stream_col = _find_col(df, _STREAM_COL_ALIASES, "Поток")
@@ -336,7 +360,7 @@ def load_fines(sheet_id: str) -> pd.DataFrame:
     Load ШТРАФЫ sheet from an individual school spreadsheet.
     Drops rows with non-numeric Поток.
     """
-    df = _parse_sheet(sheet_id, "ШТРАФЫ")  # columns already stripped
+    df = _parse_school_sheet(sheet_id, "ШТРАФЫ")
 
     stream_col = _find_col(df, _STREAM_COL_ALIASES, "Поток")
     df = df[pd.to_numeric(df[stream_col], errors="coerce").notna()].copy()
@@ -612,7 +636,7 @@ def load_lessons(sheet_id: str) -> pd.DataFrame:
     только вкладке «Качество данных», чтобы показать расхождение школе.
     """
     _COLS = ["Поток", "Занятие", "Дата", "Учеников", "Записано_форм", "Процент_в_таблице"]
-    df = _parse_sheet(sheet_id, "МИНУТКА_ДАРОВАНИЯ")
+    df = _parse_school_sheet(sheet_id, "МИНУТКА_ДАРОВАНИЯ")
     if len(df) == 0 or "Дата" not in df.columns:
         return pd.DataFrame(columns=_COLS)
 

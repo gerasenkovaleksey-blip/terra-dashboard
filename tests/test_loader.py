@@ -95,6 +95,36 @@ class StreamFeedbackTest(unittest.TestCase):
 
 
 class SchoolHeadersTest(unittest.TestCase):
+    def test_separate_stream_tabs_load_current_data_and_preserve_history(self):
+        output = io.BytesIO()
+        with pd.ExcelWriter(output, engine="openpyxl") as writer:
+            for name, stream, students in [("МИНУТКА_ДАРОВАНИЯ", 40, 42),
+                                            ("41 МИНУТКА_ДАРОВАНИЯ", 41, 40)]:
+                frame = pd.DataFrame({"Поток": [stream], "Дата": ["2026-10-24"], "Занятие": [1],
+                                      "Количество учеников в школе": [students],
+                                      "Количество сданных форм": [students],
+                                      "Процент выполнения": [1]})
+                if stream == 40:
+                    duplicate = frame.copy()
+                    duplicate["Поток"] = 41
+                    duplicate["Количество учеников в школе"] = 99
+                    frame = pd.concat([frame, duplicate], ignore_index=True)
+                frame.to_excel(writer, sheet_name=name, index=False)
+            for name, stream, amount in [("ШТРАФЫ", 40, 500), ("41 ШТРАФЫ", 41, 600)]:
+                pd.DataFrame({"Поток": [stream], "Причина штрафа": ["Опоздание"],
+                              "Сумма штрафа": [amount], "Сумма погашения": [0]}).to_excel(
+                                  writer, sheet_name=name, index=False)
+        with patch.object(loader, "_load_workbook", return_value=output.getvalue()):
+            minutka = loader.load_minutka.__wrapped__("fixture")
+            fines = loader.load_fines.__wrapped__("fixture")
+            lessons = loader.load_lessons.__wrapped__("fixture")
+        self.assertEqual(set(minutka["Поток"]), {40, 41})
+        self.assertEqual(len(minutka), 2)
+        self.assertEqual(set(lessons["Поток"]), {40, 41})
+        self.assertEqual(loader.school_metrics(minutka, fines, 41)["first_lesson_students"], 40)
+        self.assertEqual(loader.school_metrics(minutka, fines, 41)["total_fines"], 600)
+        self.assertEqual(loader.school_metrics(minutka, fines, 40)["total_fines"], 500)
+
     def test_stream_banner_does_not_hide_current_lessons_or_fines(self):
         with patch.object(loader, "_load_workbook", return_value=workbook_bytes("38 поток")):
             lessons = loader.load_minutka.__wrapped__("fixture")
