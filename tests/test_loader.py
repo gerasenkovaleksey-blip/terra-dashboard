@@ -33,6 +33,39 @@ def workbook_bytes(banner):
     return output.getvalue()
 
 
+class StreamFeedbackTest(unittest.TestCase):
+    def test_control_report_uses_stream_feedback(self):
+        empty = pd.DataFrame(columns=["Школа", "Дата"])
+        with patch.object(loader, "load_nps_answers", return_value=empty) as read:
+            report = loader.build_control_report.__wrapped__(41)
+        read.assert_called_once_with(41)
+        self.assertEqual(report["period"], (None, None))
+
+    def test_stream_41_averages_valid_scores_and_counts_only_valid_responses(self):
+        answers = pd.DataFrame({
+            "По какой школе оставляешь обратную связь?": [" Школа А "] * 5 + ["Школа Б"],
+            "Насколько ты удовлетворен(а) пользой от контента на занятии в школе?":
+                ["10", "8,5", "нет", "11", "-1", "9"],
+        })
+        with patch.object(loader, "_parse_sheet", return_value=answers):
+            result = loader.load_school_ratings.__wrapped__(41).set_index("Школа")
+        self.assertEqual(result.loc["Школа А", "Рейтинг"], 9.25)
+        self.assertEqual(result.loc["Школа А", "Отзывов"], 2)
+        self.assertEqual(result.loc["Школа Б", "Рейтинг"], 9)
+
+    def test_answer_source_depends_on_stream(self):
+        answers = pd.DataFrame({
+            "По какой школе оставляешь обратную связь?": ["Школа А"],
+            "Отметка времени": ["2026-10-22 17:59:42"],
+        })
+        for stream, source in [(41, "1VrryWYEg2beIzHNDvIHlJ-9UYzoUsDBnrGfz1pmZpzI"),
+                               (40, loader.NPS_SPREADSHEET_ID)]:
+            with patch.object(loader, "_parse_sheet", return_value=answers) as read:
+                result = loader.load_nps_answers.__wrapped__(stream)
+                self.assertEqual(result["Школа"].tolist(), ["Школа А"])
+                read.assert_called_once_with(source, loader.NPS_ANSWERS_SHEET)
+
+
 class SchoolHeadersTest(unittest.TestCase):
     def test_stream_banner_does_not_hide_current_lessons_or_fines(self):
         with patch.object(loader, "_load_workbook", return_value=workbook_bytes("38 поток")):

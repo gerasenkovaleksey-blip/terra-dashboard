@@ -396,7 +396,7 @@ with tab_rating:
             "Выберите поток выше."
         )
     else:
-        board = board.merge(load_school_ratings()[["Школа", "Рейтинг", "Отзывов"]],
+        board = board.merge(load_school_ratings(rating_stream)[["Школа", "Рейтинг", "Отзывов"]],
                             on="Школа", how="left")
         board["Размер"] = [school_size(a, b)
                            for a, b in zip(board["Старт"], board["Финиш"])]

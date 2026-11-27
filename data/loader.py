@@ -509,12 +509,13 @@ def load_all_fines_detail(stream: int) -> pd.DataFrame:
 # ─── Рейтинг школ (NPS / удовлетворённость) ──────────────────────────────────
 
 NPS_SPREADSHEET_ID = "1VnCUPhFxhI5MbWzRMBsGy5XLkwQhOglpY2D3_TlII7s"
+NPS_STREAM_SOURCES = {41: "1VrryWYEg2beIzHNDvIHlJ-9UYzoUsDBnrGfz1pmZpzI"}
 NPS_RATING_SHEET   = "Рейтинг школ по нпс"
 NPS_ANSWERS_SHEET  = "Ответы на форму (1)"
 
 
 @st.cache_data(ttl=3600)
-def load_school_ratings() -> pd.DataFrame:
+def load_school_ratings(stream: int | None = None) -> pd.DataFrame:
     """
     Load average satisfaction rating (0-10) per school from the общий feedback-таблица.
     Ratings come from a Google Sheets pivot table that only exports correctly via the
@@ -522,6 +523,22 @@ def load_school_ratings() -> pd.DataFrame:
     Response counts come from the raw form-answers sheet via the normal XLSX parser.
     Returns DataFrame with columns: Школа, Рейтинг (float), Отзывов (int).
     """
+    if stream in NPS_STREAM_SOURCES:
+        answers = _parse_sheet(NPS_STREAM_SOURCES[stream], NPS_ANSWERS_SHEET)
+        school_col = _find_col(answers, ["По какой школе оставляешь обратную связь?"], "Школа")
+        score_col = "Насколько ты удовлетворен(а) пользой от контента на занятии в школе?"
+        scores = pd.to_numeric(
+            answers[score_col].astype(str).str.replace(",", ".", regex=False), errors="coerce"
+        )
+        valid = pd.DataFrame({
+            "Школа": answers[school_col].astype("string").str.strip(),
+            "Рейтинг": scores,
+        })
+        valid = valid[valid["Школа"].notna() & valid["Школа"].ne("") & scores.between(0, 10)]
+        return valid.groupby("Школа", as_index=False).agg(
+            Рейтинг=("Рейтинг", "mean"), Отзывов=("Рейтинг", "count")
+        )
+
     encoded = urllib.parse.quote(NPS_RATING_SHEET)
     url = (
         f"https://docs.google.com/spreadsheets/d/{NPS_SPREADSHEET_ID}"
@@ -551,12 +568,12 @@ def load_school_ratings() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600)
-def load_nps_answers() -> pd.DataFrame:
+def load_nps_answers(stream: int | None = None) -> pd.DataFrame:
     """
     Сырые ответы формы НПС: школа + дата заполнения.
     Returns DataFrame с колонками: Школа, Дата (datetime.date).
     """
-    df = _parse_sheet(NPS_SPREADSHEET_ID, NPS_ANSWERS_SHEET)
+    df = _parse_sheet(NPS_STREAM_SOURCES.get(stream, NPS_SPREADSHEET_ID), NPS_ANSWERS_SHEET)
     school_col = _find_col(df, ["По какой школе оставляешь обратную связь?"], "Школа")
     time_col = _find_col(df, ["Отметка времени", "Timestamp"], "Отметка времени")
     parsed = pd.to_datetime(df[time_col], errors="coerce")
@@ -629,7 +646,7 @@ DATE_SUSPECT_DAYS = 3
 
 
 @st.cache_data(ttl=3600)
-def build_control_report() -> dict:
+def build_control_report(stream: int = 41) -> dict:
     """
     Сверяет записанное количество сданных форм с фактическим числом ответов НПС.
 
@@ -644,7 +661,7 @@ def build_control_report() -> dict:
     """
     import datetime as _dt
 
-    answers = load_nps_answers()
+    answers = load_nps_answers(stream)
     if len(answers) == 0:
         return {"lessons": pd.DataFrame(), "no_dates": pd.DataFrame(),
                 "late": pd.DataFrame(), "period": (None, None)}
@@ -668,7 +685,9 @@ def build_control_report() -> dict:
             logger.warning("Контроль: не удалось прочитать занятия школы %s: %s", name, e)
             lessons = pd.DataFrame()
 
-        in_period = lessons[lessons["Дата"].map(lambda d: lo <= d <= hi)] if len(lessons) else lessons
+        in_period = lessons[
+            lessons["Поток"].eq(stream) & lessons["Дата"].map(lambda d: lo <= d <= hi)
+        ] if len(lessons) else lessons
 
         if len(in_period) == 0:
             if len(sub):
@@ -818,7 +837,7 @@ def build_quality_report(stream: int) -> dict:
     Returns dict со списками находок (см. ключи ниже).
     """
     registry = load_registry()
-    answers = load_nps_answers()
+    answers = load_nps_answers(stream)
 
     pct_bad, forms_over, half, date_bad, no_rows, broken = [], [], [], [], [], []
 

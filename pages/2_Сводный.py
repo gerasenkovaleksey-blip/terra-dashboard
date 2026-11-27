@@ -61,8 +61,8 @@ if selected_cluster != "Все кластеры":
 if selected_school_filter != "Все школы":
     summary = summary[summary["Школа"] == selected_school_filter]
 
-# Рейтинг школ (0-10) — общий по всем потокам, не привязан к выбранному потоку
-ratings = load_school_ratings()
+# Рейтинг школ (0-10) из источника выбранного потока.
+ratings = load_school_ratings(selected_stream)
 summary = summary.merge(ratings[["Школа", "Рейтинг", "Отзывов"]], on="Школа", how="left")
 
 cluster_label = selected_cluster if selected_cluster != "Все кластеры" else "Все кластеры"

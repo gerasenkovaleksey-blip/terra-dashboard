@@ -69,7 +69,7 @@ metrics = school_metrics(minutka_df, fines_df, selected_stream)
 ml = metrics["minutka_by_lesson"]
 
 # ─── Рейтинг школы (нужен и в шапке, и в разделе внизу) ──────────────────────
-ratings = load_school_ratings()
+ratings = load_school_ratings(selected_stream)
 rating = get_school_rating(ratings, selected_school)
 
 # ─── История потоков для спарклайнов ─────────────────────────────────────────
