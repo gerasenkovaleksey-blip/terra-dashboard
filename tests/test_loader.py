@@ -34,6 +34,34 @@ def workbook_bytes(banner):
 
 
 class StreamFeedbackTest(unittest.TestCase):
+    def test_renamed_school_combines_feedback_under_current_name(self):
+        answers = pd.DataFrame({
+            "По какой школе оставляешь обратную связь?":
+                [" Школа умных денег ", "Школа умных действий"],
+            "Насколько ты удовлетворен(а) пользой от контента на занятии в школе?": [8, 10],
+            "Отметка времени": ["2026-10-22 17:59:42"] * 2,
+        })
+        with patch.object(loader, "_parse_sheet", return_value=answers):
+            ratings = loader.load_school_ratings.__wrapped__(41)
+            dates = loader.load_nps_answers.__wrapped__(41)
+        self.assertEqual(ratings["Школа"].tolist(), ["Школа умных действий"])
+        self.assertEqual(ratings["Рейтинг"].tolist(), [9])
+        self.assertEqual(ratings["Отзывов"].tolist(), [2])
+        self.assertEqual(dates["Школа"].tolist(), ["Школа умных действий"] * 2)
+
+    def test_registry_and_scorecard_keep_renamed_school_connected(self):
+        registry = pd.DataFrame({
+            loader.COL_SCHOOL: ["Школа умных денег"],
+            loader.COL_CLUSTER: ["Кластер"],
+            loader.COL_URL: ["https://docs.google.com/spreadsheets/d/original-school/edit"],
+        })
+        with patch.object(loader, "_read_csv_utf8", return_value=registry):
+            result = loader.load_registry.__wrapped__()
+        self.assertEqual(result["Школа"].tolist(), ["Школа умных действий"])
+        self.assertEqual(result["sheet_id"].tolist(), ["original-school"])
+        self.assertEqual(loader._clean_school_name("Школа умных денег - 40 поток"),
+                         "Школа умных действий")
+
     def test_control_report_uses_stream_feedback(self):
         empty = pd.DataFrame(columns=["Школа", "Дата"])
         with patch.object(loader, "load_nps_answers", return_value=empty) as read:

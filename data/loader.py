@@ -41,6 +41,17 @@ CLUSTER_NAME_FIXES: dict[str, str] = {
 
 # ─── Utilities ───────────────────────────────────────────────────────────────
 
+SCHOOL_NAME_ALIASES = {"Школа умных денег": "Школа умных действий"}
+
+
+def _canonical_school_name(value):
+    """Keep renamed schools connected across registry, feedback and scorecards."""
+    if pd.isna(value):
+        return value
+    name = str(value).strip()
+    return SCHOOL_NAME_ALIASES.get(name, name)
+
+
 def _read_csv_utf8(url: str) -> pd.DataFrame:
     """Fetch a CSV URL and parse it as UTF-8 (Google Sheets returns UTF-8)."""
     resp = requests.get(url, timeout=30)
@@ -102,7 +113,7 @@ def load_registry() -> pd.DataFrame:
     df = _read_csv_utf8(url)
     df = df[df[COL_SCHOOL].notna() & (df[COL_SCHOOL].str.strip() != "")].copy()
     # Нормализуем пробелы в названиях школ и кластеров
-    df[COL_SCHOOL]   = df[COL_SCHOOL].str.strip()
+    df[COL_SCHOOL]   = df[COL_SCHOOL].map(_canonical_school_name)
     df[COL_CLUSTER]  = df[COL_CLUSTER].str.strip()
     # Применяем исправления опечаток в кластерах
     df[COL_CLUSTER]  = df[COL_CLUSTER].map(
@@ -531,7 +542,7 @@ def load_school_ratings(stream: int | None = None) -> pd.DataFrame:
             answers[score_col].astype(str).str.replace(",", ".", regex=False), errors="coerce"
         )
         valid = pd.DataFrame({
-            "Школа": answers[school_col].astype("string").str.strip(),
+            "Школа": answers[school_col].map(_canonical_school_name),
             "Рейтинг": scores,
         })
         valid = valid[valid["Школа"].notna() & valid["Школа"].ne("") & scores.between(0, 10)]
@@ -549,6 +560,7 @@ def load_school_ratings(stream: int | None = None) -> pd.DataFrame:
     ratings = pd.read_csv(io.StringIO(resp.content.decode("utf-8")))
     ratings.columns = ["Школа", "Рейтинг"]
     ratings = ratings[ratings["Школа"] != "Итого"].copy()
+    ratings["Школа"] = ratings["Школа"].map(_canonical_school_name)
     ratings["Рейтинг"] = pd.to_numeric(
         ratings["Рейтинг"].astype(str).str.replace(",", ".", regex=False), errors="coerce"
     )
@@ -557,7 +569,7 @@ def load_school_ratings(stream: int | None = None) -> pd.DataFrame:
     answers = _parse_sheet(NPS_SPREADSHEET_ID, NPS_ANSWERS_SHEET)
     school_col = _find_col(answers, ["По какой школе оставляешь обратную связь?"], "Школа")
     counts = (
-        answers[school_col].value_counts()
+        answers[school_col].map(_canonical_school_name).value_counts()
         .rename_axis("Школа")
         .reset_index(name="Отзывов")
     )
@@ -578,7 +590,7 @@ def load_nps_answers(stream: int | None = None) -> pd.DataFrame:
     time_col = _find_col(df, ["Отметка времени", "Timestamp"], "Отметка времени")
     parsed = pd.to_datetime(df[time_col], errors="coerce")
     out = pd.DataFrame({
-        "Школа": df[school_col].astype(str).str.strip(),
+        "Школа": df[school_col].astype(str).map(_canonical_school_name),
         "Дата": parsed.map(lambda x: x.date() if pd.notna(x) else None),
     })
     return out[out["Дата"].notna() & (out["Школа"] != "nan")].reset_index(drop=True)
@@ -778,7 +790,7 @@ _STREAM_SUFFIX = re.compile(r"\s*[-–—]\s*\d+\s*поток\s*$", re.IGNORECAS
 
 
 def _clean_school_name(value) -> str:
-    return _STREAM_SUFFIX.sub("", str(value).strip()).strip()
+    return _canonical_school_name(_STREAM_SUFFIX.sub("", str(value).strip()))
 
 
 @st.cache_data(ttl=3600)
