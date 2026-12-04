@@ -406,7 +406,7 @@ with tab_rating:
 
         # Надбавка за чек-лист руководителя кластера
         try:
-            card = load_scorecard()
+            card = load_scorecard(stream=rating_stream)
             marks = dict(zip(card["data"]["Школа"], card["data"]["Отмечено"]))
             n_crit = len(card["criteria"])
         except Exception:
@@ -440,7 +440,7 @@ with tab_rating:
     st.markdown('<div class="sec-title">🏆 Критерии лучшей школы потока</div>',
                 unsafe_allow_html=True)
     try:
-        card = load_scorecard()
+        card = load_scorecard(stream=rating_stream)
     except Exception as e:
         card = {"data": pd.DataFrame(), "criteria": [], "filled": False}
         st.caption(f"Чек-лист недоступен: {e}")

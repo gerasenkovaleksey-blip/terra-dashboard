@@ -94,6 +94,32 @@ class StreamFeedbackTest(unittest.TestCase):
                 read.assert_called_once_with(source, loader.NPS_ANSWERS_SHEET)
 
 
+class ScorecardStreamTest(unittest.TestCase):
+    def test_stream_specific_scorecard_source_without_nps_column(self):
+        data = pd.DataFrame({
+            loader._SCORE_NAME_COL: ["Test school"],
+            "criterion A": [True],
+            "criterion B": [False],
+            loader._SCORE_TOTAL: [None],
+        })
+        for stream, source in [(41, "1BsPFOq3crfulwetePM9HWz6W2jdR0qaLF0imeSELmVE"),
+                               (40, loader.SCORECARD_ID),
+                               (None, loader.SCORECARD_ID)]:
+            with self.subTest(stream=stream):
+                with patch.object(loader, "_parse_sheet", return_value=data) as read:
+                    card = loader.load_scorecard.__wrapped__(stream=stream)
+                read.assert_called_once_with(source, loader.SCORECARD_SHEET)
+                self.assertEqual(card["criteria"], ["criterion A", "criterion B"])
+                self.assertEqual(card["data"].iloc[0, 0], "Test school")
+                self.assertEqual(card["data"].iloc[0, -1], 1)
+                self.assertTrue(card["filled"])
+
+    def test_previous_scorecard_stays_on_legacy_source(self):
+        with patch.object(loader, "_parse_sheet", return_value=pd.DataFrame()) as read:
+            loader.load_scorecard.__wrapped__(previous=True)
+        read.assert_called_once_with(loader.SCORECARD_ID, loader.SCORECARD_PREV)
+
+
 class SchoolHeadersTest(unittest.TestCase):
     def test_separate_stream_tabs_load_current_data_and_preserve_history(self):
         output = io.BytesIO()

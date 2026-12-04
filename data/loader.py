@@ -802,6 +802,7 @@ def build_control_report(stream: int = 41) -> dict:
 # ─── Чек-лист лучшей школы потока ─────────────────────────────────────────────
 # Таблицу заполняет руководитель кластера: галочки по критериям + итоговый балл.
 SCORECARD_ID    = "1qdVqhltdzHmQNctOUD05_aKfV8wW7AqrB1DbRt-VGXY"
+SCORECARD_STREAM_SOURCES = {41: "1BsPFOq3crfulwetePM9HWz6W2jdR0qaLF0imeSELmVE"}
 SCORECARD_SHEET = "Рейтинг"          # текущий поток
 SCORECARD_PREV  = "Рейтинг (копия)"  # предыдущий поток, уже заполненный
 
@@ -818,7 +819,7 @@ def _clean_school_name(value) -> str:
 
 
 @st.cache_data(ttl=3600)
-def load_scorecard(previous: bool = False) -> dict:
+def load_scorecard(previous: bool = False, *, stream: int | None = None) -> dict:
     """
     Чек-лист критериев лучшей школы потока.
 
@@ -833,7 +834,8 @@ def load_scorecard(previous: bool = False) -> dict:
     Пересчёт на нашей стороне давал бы другие числа и спорил бы с таблицей.
     """
     sheet = SCORECARD_PREV if previous else SCORECARD_SHEET
-    df = _parse_sheet(SCORECARD_ID, sheet)
+    source = SCORECARD_ID if previous else SCORECARD_STREAM_SOURCES.get(stream, SCORECARD_ID)
+    df = _parse_sheet(source, sheet)
     if len(df) == 0 or _SCORE_NAME_COL not in df.columns:
         logger.warning("Чек-лист: вкладка %s пуста или без колонки школы", sheet)
         return {"data": pd.DataFrame(), "criteria": [], "filled": False}
